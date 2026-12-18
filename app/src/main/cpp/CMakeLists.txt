@@ -86,8 +86,8 @@ add_library(fireplay SHARED
 )
 target_include_directories(fireplay PRIVATE ${ALAC}/codec)
 find_library(log-lib log)
-find_library(aaudio-lib aaudio)
 find_library(android-lib android)
+find_library(dl-lib dl)
 find_library(mediandk-lib mediandk)
 target_link_libraries(fireplay airplay alac_dec
-    ${log-lib} ${aaudio-lib} ${android-lib} ${mediandk-lib})
+    ${log-lib} ${dl-lib} ${android-lib} ${mediandk-lib})

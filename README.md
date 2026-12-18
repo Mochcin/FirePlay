@@ -140,8 +140,18 @@ On Windows ARM64 the `build.ps1` helper sets up the env vars that gradle
 otherwise can't find. Edit `local.properties` with your SDK and NDK paths
 first.
 
-The APK ships both `armeabi-v7a` and `arm64-v8a` native libraries, so any
-Fire TV or Android TV running Android 9 or newer should install and run.
+The APK ships `armeabi-v7a` and `arm64-v8a` native libraries. The application
+minimum is Android 7.1 (API 25): AAudio is loaded dynamically on Android 8.0+
+and an AudioTrack output backend is used on API 25. Fire OS 6 on the AFTMM
+Fire TV Stick 4K (1st generation) has been verified to install, start the
+receiver, and advertise AirPlay over mDNS. Audio playback from an iPhone still
+needs an end-to-end listening check on that device.
+
+For a local API 25 build, use
+`-PfireplayAbi=armeabi-v7a`; omitting the property keeps both native ABIs in
+the build. `build-openssl-android.sh` builds the OpenSSL 3.1.8 static library
+for API 25 from the official source archive when the prebuilt library is not
+available.
 
 ## Credits
 

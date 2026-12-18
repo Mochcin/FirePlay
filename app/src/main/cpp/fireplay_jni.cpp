@@ -26,12 +26,81 @@ extern void notify_main(const char *method);
 
 JavaVM *g_jvm = nullptr;
 jclass  g_main_class = nullptr;
+static jclass g_audio_track_class = nullptr;
+static jmethodID g_track_required = nullptr;
+static jmethodID g_track_initialize = nullptr;
+static jmethodID g_track_write = nullptr;
+static jmethodID g_track_shutdown = nullptr;
+
+namespace {
+JNIEnv *audio_env(bool *attached) {
+    *attached = false;
+    if (!g_jvm) return nullptr;
+    JNIEnv *env = nullptr;
+    if (g_jvm->GetEnv((void **)&env, JNI_VERSION_1_6) == JNI_OK) return env;
+    if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return nullptr;
+    *attached = true;
+    return env;
+}
+}
+
+extern "C" bool fireplay_audio_track_required() {
+    bool attached;
+    JNIEnv *env = audio_env(&attached);
+    if (!env || !g_audio_track_class || !g_track_required) return false;
+    bool required = env->CallStaticBooleanMethod(g_audio_track_class, g_track_required);
+    if (attached) g_jvm->DetachCurrentThread();
+    return required;
+}
+
+extern "C" bool fireplay_audio_track_initialize() {
+    bool attached;
+    JNIEnv *env = audio_env(&attached);
+    if (!env || !g_audio_track_class || !g_track_initialize) return false;
+    bool ok = env->CallStaticBooleanMethod(g_audio_track_class, g_track_initialize);
+    if (attached) g_jvm->DetachCurrentThread();
+    return ok;
+}
+
+extern "C" int fireplay_audio_track_write(const void *pcm, int size) {
+    bool attached;
+    JNIEnv *env = audio_env(&attached);
+    if (!env || !g_audio_track_class || !g_track_write || size <= 0) return -1;
+    jbyteArray bytes = env->NewByteArray(size);
+    if (!bytes) {
+        if (attached) g_jvm->DetachCurrentThread();
+        return -1;
+    }
+    env->SetByteArrayRegion(bytes, 0, size, static_cast<const jbyte *>(pcm));
+    jint written = env->CallStaticIntMethod(g_audio_track_class, g_track_write, bytes, size);
+    env->DeleteLocalRef(bytes);
+    if (attached) g_jvm->DetachCurrentThread();
+    return written;
+}
+
+extern "C" void fireplay_audio_track_shutdown() {
+    bool attached;
+    JNIEnv *env = audio_env(&attached);
+    if (!env || !g_audio_track_class || !g_track_shutdown) return;
+    env->CallStaticVoidMethod(g_audio_track_class, g_track_shutdown);
+    if (attached) g_jvm->DetachCurrentThread();
+}
+
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *) {
     g_jvm = vm;
     JNIEnv *env = nullptr;
     if (vm->GetEnv((void **)&env, JNI_VERSION_1_6) == JNI_OK) {
         jclass local = env->FindClass("org/fireplay/MainActivity");
         if (local) g_main_class = (jclass)env->NewGlobalRef(local);
+        jclass audioLocal = env->FindClass("org/fireplay/FirePlayAudioTrack");
+        if (audioLocal) {
+            g_audio_track_class = (jclass)env->NewGlobalRef(audioLocal);
+            g_track_required = env->GetStaticMethodID(g_audio_track_class, "required", "()Z");
+            g_track_initialize = env->GetStaticMethodID(g_audio_track_class, "initialize", "()Z");
+            g_track_write = env->GetStaticMethodID(g_audio_track_class, "write", "([BI)I");
+            g_track_shutdown = env->GetStaticMethodID(g_audio_track_class, "shutdown", "()V");
+            env->DeleteLocalRef(audioLocal);
+        }
     }
     return JNI_VERSION_1_6;
 }

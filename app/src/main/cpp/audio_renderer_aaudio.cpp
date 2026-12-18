@@ -10,6 +10,7 @@
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 #include <atomic>
+#include <dlfcn.h>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -20,6 +21,11 @@
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN,  TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
+extern "C" bool fireplay_audio_track_required();
+extern "C" bool fireplay_audio_track_initialize();
+extern "C" int fireplay_audio_track_write(const void *pcm, int size);
+extern "C" void fireplay_audio_track_shutdown();
+
 namespace {
 
 constexpr int kSampleRate = 44100;
@@ -29,8 +35,46 @@ constexpr int kAlacFrameSize = 352;
 
 ALACDecoder *g_alac = nullptr;
 AAudioStream *g_stream = nullptr;
+bool g_use_audio_track = false;
 std::mutex g_lock;
 std::vector<uint8_t> g_pcm_buf;
+
+/* AAudio is loaded only on API 26+. A direct dependency would prevent the
+ * entire JNI library from loading on Fire OS 6, where libaaudio is absent. */
+struct AAudioApi {
+    void *handle = nullptr;
+    aaudio_result_t (*AAudio_createStreamBuilder)(AAudioStreamBuilder **) = nullptr;
+    void (*AAudioStreamBuilder_setDirection)(AAudioStreamBuilder *, aaudio_direction_t) = nullptr;
+    void (*AAudioStreamBuilder_setFormat)(AAudioStreamBuilder *, aaudio_format_t) = nullptr;
+    void (*AAudioStreamBuilder_setSampleRate)(AAudioStreamBuilder *, int32_t) = nullptr;
+    void (*AAudioStreamBuilder_setChannelCount)(AAudioStreamBuilder *, int32_t) = nullptr;
+    void (*AAudioStreamBuilder_setSharingMode)(AAudioStreamBuilder *, aaudio_sharing_mode_t) = nullptr;
+    void (*AAudioStreamBuilder_setPerformanceMode)(AAudioStreamBuilder *, aaudio_performance_mode_t) = nullptr;
+    void (*AAudioStreamBuilder_setUsage)(AAudioStreamBuilder *, aaudio_usage_t) = nullptr;
+    void (*AAudioStreamBuilder_setBufferCapacityInFrames)(AAudioStreamBuilder *, int32_t) = nullptr;
+    aaudio_result_t (*AAudioStreamBuilder_openStream)(AAudioStreamBuilder *, AAudioStream **) = nullptr;
+    void (*AAudioStreamBuilder_delete)(AAudioStreamBuilder *) = nullptr;
+    int32_t (*AAudioStream_setBufferSizeInFrames)(AAudioStream *, int32_t) = nullptr;
+    aaudio_result_t (*AAudioStream_requestStart)(AAudioStream *) = nullptr;
+    aaudio_result_t (*AAudioStream_write)(AAudioStream *, const void *, int32_t, int64_t) = nullptr;
+    aaudio_result_t (*AAudioStream_requestStop)(AAudioStream *) = nullptr;
+    aaudio_result_t (*AAudioStream_close)(AAudioStream *) = nullptr;
+    bool load() {
+        handle = dlopen("libaaudio.so", RTLD_NOW | RTLD_LOCAL);
+        if (!handle) return false;
+#define FP_LOAD(name) name = reinterpret_cast<decltype(name)>(dlsym(handle, #name)); if (!name) return false
+        FP_LOAD(AAudio_createStreamBuilder); FP_LOAD(AAudioStreamBuilder_setDirection);
+        FP_LOAD(AAudioStreamBuilder_setFormat); FP_LOAD(AAudioStreamBuilder_setSampleRate);
+        FP_LOAD(AAudioStreamBuilder_setChannelCount); FP_LOAD(AAudioStreamBuilder_setSharingMode);
+        FP_LOAD(AAudioStreamBuilder_setPerformanceMode); FP_LOAD(AAudioStreamBuilder_setUsage);
+        FP_LOAD(AAudioStreamBuilder_setBufferCapacityInFrames); FP_LOAD(AAudioStreamBuilder_openStream);
+        FP_LOAD(AAudioStreamBuilder_delete); FP_LOAD(AAudioStream_setBufferSizeInFrames);
+        FP_LOAD(AAudioStream_requestStart); FP_LOAD(AAudioStream_write);
+        FP_LOAD(AAudioStream_requestStop); FP_LOAD(AAudioStream_close);
+#undef FP_LOAD
+        return true;
+    }
+} g_aaudio;
 
 /* AAC ELD MediaCodec decoder. */
 AMediaCodec *g_aac = nullptr;
@@ -45,21 +89,22 @@ const uint8_t kAlacCookie[] = {
 };
 
 bool open_aaudio() {
+    if (!g_aaudio.handle && !g_aaudio.load()) { LOGE("AAudio unavailable"); return false; }
     AAudioStreamBuilder *b = nullptr;
-    if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return false;
-    AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_OUTPUT);
-    AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
-    AAudioStreamBuilder_setSampleRate(b, kSampleRate);
-    AAudioStreamBuilder_setChannelCount(b, kChannels);
-    AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
-    AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_NONE);
-    AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_MEDIA);
-    AAudioStreamBuilder_setBufferCapacityInFrames(b, kSampleRate);
-    aaudio_result_t r = AAudioStreamBuilder_openStream(b, &g_stream);
-    AAudioStreamBuilder_delete(b);
+    if (g_aaudio.AAudio_createStreamBuilder(&b) != AAUDIO_OK) return false;
+    g_aaudio.AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_OUTPUT);
+    g_aaudio.AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
+    g_aaudio.AAudioStreamBuilder_setSampleRate(b, kSampleRate);
+    g_aaudio.AAudioStreamBuilder_setChannelCount(b, kChannels);
+    g_aaudio.AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
+    g_aaudio.AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_NONE);
+    g_aaudio.AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_MEDIA);
+    g_aaudio.AAudioStreamBuilder_setBufferCapacityInFrames(b, kSampleRate);
+    aaudio_result_t r = g_aaudio.AAudioStreamBuilder_openStream(b, &g_stream);
+    g_aaudio.AAudioStreamBuilder_delete(b);
     if (r != AAUDIO_OK) { LOGE("openStream %d", r); return false; }
-    AAudioStream_setBufferSizeInFrames(g_stream, kSampleRate / 4);
-    if (AAudioStream_requestStart(g_stream) != AAUDIO_OK) { LOGE("requestStart"); return false; }
+    g_aaudio.AAudioStream_setBufferSizeInFrames(g_stream, kSampleRate / 4);
+    if (g_aaudio.AAudioStream_requestStart(g_stream) != AAUDIO_OK) { LOGE("requestStart"); return false; }
     LOGI("AAudio opened: %d Hz, %d ch", kSampleRate, kChannels);
     return true;
 }
@@ -81,9 +126,12 @@ void aac_drain() {
         if (idx >= 0) {
             size_t cap = 0;
             uint8_t *out = AMediaCodec_getOutputBuffer(g_aac, idx, &cap);
-            if (out && info.size > 0 && g_stream) {
+            if (out && info.size > 0 && (g_stream || g_use_audio_track)) {
                 int frames = info.size / (kChannels * sizeof(int16_t));
-                AAudioStream_write(g_stream, out + info.offset, frames, 100 * 1000 * 1000LL);
+                if (g_use_audio_track)
+                    fireplay_audio_track_write(out + info.offset, info.size);
+                else
+                    g_aaudio.AAudioStream_write(g_stream, out + info.offset, frames, 100 * 1000 * 1000LL);
                 rendered++;
                 if (rendered <= 3 || rendered % 200 == 0)
                     LOGI("aac out#%d size=%d frames=%d", rendered, info.size, frames);
@@ -138,16 +186,25 @@ void close_aac_eld() {
 void fireplay_audio_init() {
     std::lock_guard<std::mutex> g(g_lock);
     if (!g_alac)   open_alac();
-    if (!g_stream) open_aaudio();
+    g_use_audio_track = fireplay_audio_track_required();
+    if (g_use_audio_track) {
+        if (!fireplay_audio_track_initialize()) LOGE("AudioTrack initialization failed");
+    } else if (!g_stream) {
+        open_aaudio();
+    }
     g_pcm_buf.assign(kAlacFrameSize * kChannels * sizeof(int16_t) * 4, 0);
 }
 
 void fireplay_audio_shutdown() {
     std::lock_guard<std::mutex> g(g_lock);
     close_aac_eld();
+    if (g_use_audio_track) {
+        fireplay_audio_track_shutdown();
+        g_use_audio_track = false;
+    }
     if (g_stream) {
-        AAudioStream_requestStop(g_stream);
-        AAudioStream_close(g_stream);
+        g_aaudio.AAudioStream_requestStop(g_stream);
+        g_aaudio.AAudioStream_close(g_stream);
         g_stream = nullptr;
     }
     if (g_alac) { delete g_alac; g_alac = nullptr; }
@@ -155,17 +212,26 @@ void fireplay_audio_shutdown() {
 
 void fireplay_audio_push_alac(const uint8_t *encoded, int encoded_len) {
     std::lock_guard<std::mutex> g(g_lock);
-    if (!g_alac || !g_stream || encoded_len <= 0) return;
+    if (!g_alac || (!g_stream && !g_use_audio_track) || encoded_len <= 0) return;
     BitBuffer bits;
     BitBufferInit(&bits, const_cast<uint8_t *>(encoded), (uint32_t)encoded_len);
     uint32_t out_frames = 0;
     if (g_alac->Decode(&bits, g_pcm_buf.data(), kAlacFrameSize, kChannels, &out_frames) != 0) return;
-    if (out_frames) AAudioStream_write(g_stream, g_pcm_buf.data(), out_frames, 100 * 1000 * 1000LL);
+    if (out_frames) {
+        if (g_use_audio_track)
+            fireplay_audio_track_write(g_pcm_buf.data(), out_frames * kChannels * sizeof(int16_t));
+        else
+            g_aaudio.AAudioStream_write(g_stream, g_pcm_buf.data(), out_frames, 100 * 1000 * 1000LL);
+    }
 }
 
 void fireplay_audio_push_aac_eld(const uint8_t *encoded, int encoded_len) {
     std::lock_guard<std::mutex> g(g_lock);
-    if (!g_stream) open_aaudio();
+    if (g_use_audio_track) {
+        if (!fireplay_audio_track_initialize()) return;
+    } else if (!g_stream) {
+        open_aaudio();
+    }
     if (!g_aac && !open_aac_eld()) return;
     if (encoded_len <= 0) return;
     ssize_t idx = AMediaCodec_dequeueInputBuffer(g_aac, 10 * 1000);

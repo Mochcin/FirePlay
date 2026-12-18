@@ -10,13 +10,16 @@ android {
 
     defaultConfig {
         applicationId = "org.fireplay"
-        minSdk = 28        // Fire OS 7 = Android 9
-        targetSdk = 28     // targeting Fire OS 7 specifically for AFTGAZL
+        minSdk = 25        // Fire OS 6 = Android 7.1.2
+        targetSdk = 28     // preserves current Android behavior while minSdk supports Fire OS 6
         versionCode = 6
         versionName = "0.2.0"
 
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            // CI builds both ABIs by default; local device builds may use
+            // -PfireplayAbi=armeabi-v7a to compile only the target ABI.
+            abiFilters += (findProperty("fireplayAbi")?.toString()?.split(",")
+                ?: listOf("armeabi-v7a", "arm64-v8a"))
         }
         externalNativeBuild {
             cmake {
@@ -56,7 +59,7 @@ android {
         }
     }
 
-    // targetSdk = 28 is intentional for Fire OS 7 (AFTGAZL). The Google
+    // targetSdk = 25 is intentional for Fire OS 6 (AFTMM). The Google
     // Play API-level lint check does not apply to this project.
     lint {
         disable += setOf("ExpiredTargetSdkVersion", "OldTargetApi")
