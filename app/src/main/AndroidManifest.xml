@@ -18,8 +18,8 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@drawable/banner"
+        android:roundIcon="@drawable/banner"
         android:banner="@drawable/banner"
         android:label="FirePlay"
         android:supportsRtl="true"
@@ -28,6 +28,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:icon="@drawable/banner"
             android:exported="true"
             android:banner="@drawable/banner"
             android:launchMode="singleInstance"
@@ -40,6 +41,12 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".pcaudio.PcAudioActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard" />
 
         <service
             android:name=".FirePlayService"
