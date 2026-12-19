@@ -1,3 +1,9 @@
+# Unreleased · FirePlay PC Audio
+
+- WASAPI streaming over PCM/UDP, Rust volume control and C# fallback.
+- Independent network and AudioTrack buffers, automatic calibration and local delay test.
+- TV launcher banner fallback, Windows commands and Polish setup guide.
+
 # Changelog
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
