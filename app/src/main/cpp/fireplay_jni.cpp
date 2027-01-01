@@ -133,6 +133,7 @@ void cb_audio_process(void *, raop_ntp_t *, audio_decode_struct *data) {
     }
 }
 void cb_conn_init_renderer(void *) {
+    notify_main("onAirPlayWillStart");
     fireplay_audio_init();
     notify_main("onConnectionStart");
     LOGI("conn_init: audio+video ready");
@@ -140,6 +141,7 @@ void cb_conn_init_renderer(void *) {
 void cb_conn_destroy_renderer(void *) {
     fireplay_audio_shutdown();
     fireplay_video_shutdown();
+    notify_main("onAirPlayEnded");
     LOGI("conn_destroy: audio+video torn down");
 }
 void cb_video_process(void *, raop_ntp_t *, video_decode_struct *data) {
@@ -342,6 +344,7 @@ Java_org_fireplay_MainActivity_nativeStop(JNIEnv *, jclass) {
     if (g_raop) { raop_stop_httpd(g_raop); raop_destroy(g_raop); g_raop = nullptr; }
     if (g_dnssd) { dnssd_destroy(g_dnssd); g_dnssd = nullptr; }
     fireplay_video_shutdown();
+    notify_main("onAirPlayServiceStopped");
     g_logger = nullptr;
 }
 

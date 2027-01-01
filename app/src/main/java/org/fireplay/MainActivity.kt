@@ -12,6 +12,9 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.Button
+import android.widget.Toast
+import org.fireplay.pcaudio.PcAudioActivity
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
 
@@ -41,6 +44,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         @JvmStatic fun onVideoSizeChanged(width: Int, height: Int) {
             instance?.runOnUiThread { instance?.applyAspectRatio(width, height) }
         }
+        // Preserve the existing AirPlay launch path and stop PC output before
+        // its native renderer starts. Each RAOP connection has a paired end.
+        @JvmStatic fun onAirPlayWillStart() = PcAudioActivity.onAirPlayWillStart()
+        @JvmStatic fun onAirPlayEnded() = PcAudioActivity.onAirPlayEnded()
+        @JvmStatic fun onAirPlayServiceStopped() = PcAudioActivity.onAirPlayServiceStopped()
+
         @JvmStatic
         fun onConnectionStart() {
             val ctx = appContext ?: instance ?: return
@@ -64,6 +73,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         setContentView(R.layout.activity_main)
         surfaceView = findViewById(R.id.surface)
         splash = findViewById(R.id.splash)
+        val pcAudioButton = findViewById<Button>(R.id.pc_audio)
+        pcAudioButton.setOnClickListener {
+            if (PcAudioActivity.isAirPlayActive()) {
+                Toast.makeText(this, "Disconnect AirPlay before starting PC Audio", Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(Intent(this, PcAudioActivity::class.java))
+            }
+        }
+        pcAudioButton.requestFocus()
         surfaceView.holder.addCallback(this)
         instance = this
         appContext = applicationContext

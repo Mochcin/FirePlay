@@ -1,0 +1,16 @@
+[package]
+name = "fireplay-pc-sender"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Low latency PCM/UDP WASAPI sender for FirePlay PC Audio"
+
+[dependencies]
+ctrlc = "3.4"
+
+[target.'cfg(windows)'.dependencies]
+wasapi = "=0.24.0"
+
+[profile.release]
+lto = true
+codegen-units = 1

@@ -5,7 +5,7 @@
 <h1 align="center">FirePlay</h1>
 
 <p align="center">
-  <strong>Open-source AirPlay 2 receiver for Fire TV and Android TV.</strong>
+  <strong>AirPlay 2 and Windows PC Audio for Fire TV and Android TV.</strong>
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Fire%20OS-7%20%28Android%209%29-FF9900?style=flat-square&logo=amazon" alt="Fire OS 7">
+  <img src="https://img.shields.io/badge/Fire%20OS-6%2B-FF9900?style=flat-square&logo=amazon" alt="Fire OS 6+">
   <img src="https://img.shields.io/badge/iOS-17%20%2F%2018-000000?style=flat-square&logo=apple&logoColor=white" alt="iOS 17/18">
   <img src="https://img.shields.io/badge/AirPlay-2-lightgrey?style=flat-square" alt="AirPlay 2">
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License GPL-3.0">
@@ -44,33 +44,21 @@ without a license fee or a second computer in the loop.
 
 ## Install
 
-### Downloader (easiest, no computer required)
+This fork adds Windows system audio, automatic buffer calibration and Fire OS 6 support.
+The upstream APK does not contain PC Audio. Build this branch using the setup below.
+See [instrukcja po polsku](pc-audio/PL.md) or the [PC Audio guide](pc-audio/README.md).
 
-Install the free **Downloader** app from the Amazon Appstore on your Fire TV.
-Under `Settings -> My Fire TV -> Developer Options`, enable
-**Install unknown apps** for Downloader. If Developer Options is hidden, go
-to `Settings -> My Fire TV -> About` and click the "Fire TV" entry seven
-times. Open Downloader, type `is.gd/fireplay_tv`, press Go, then Install,
-then Open. You should see the FirePlay splash screen once the app boots.
+From Windows PowerShell in the repository root, after preparing the SDK and native library:
 
-On your iPhone, open Music or Photos, tap the AirPlay icon, and pick
-FirePlay from the device list.
-
-### ADB sideload
-
-```bash
-adb connect <fire-tv-ip>:5555
-adb install FirePlay-v0.1.4.apk
+```powershell
+$env:FIREPLAY_TV = Read-Host "Fire TV IPv4"
+.\fireplay.ps1 doctor
+.\fireplay.ps1 install
+.\fireplay.ps1 stream -Volume 70
 ```
 
-APKs are attached to every [GitHub release](https://github.com/jimnoneill/FirePlay/releases).
-
-### F-Droid
-
-The F-Droid recipe lives at `metadata/org.fireplay.yml`. Submission to the
-main F-Droid repo is planned once the v0.2 release cycle settles. Amazon
-Appstore is deliberately not a target because Apple has a pattern of
-DMCA-noticing AirPlay reimplementations on commercial stores.
+Open **PC Audio** on the TV and select **Start receiver**. Use only on a trusted LAN.
+AirPlay connections take priority and close the PC screen. The PC receiver only runs in the foreground.
 
 ## What works
 
@@ -126,32 +114,27 @@ TXT record by hand so it matches what a real AirPlay 2 receiver broadcasts.
 
 ## Build from source
 
-You need Android NDK r27 or newer, an SDK with `platforms;android-28`, and
-JDK 17. On Linux or macOS:
+Use JDK 17, Gradle 8.7, Android SDK platform 34, NDK 27.3.13750724 and CMake 3.22.1.
+Set JAVA_HOME and ANDROID_HOME. This checkout does not include a Gradle wrapper.
+For AFTMM use armeabi-v7a. If the native archive is missing, prepare it first
+in a Bash environment with the host NDK, Perl, make, curl and sha256sum:
 
 ```bash
-git clone https://github.com/jimnoneill/FirePlay
-cd FirePlay
-./gradlew :app:assembleDebug
-adb install app/build/outputs/apk/debug/app-debug.apk
+bash build-openssl-android.sh
+gradle :app:assembleDebug -PfireplayAbi=armeabi-v7a
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-On Windows ARM64 the `build.ps1` helper sets up the env vars that gradle
-otherwise can't find. Edit `local.properties` with your SDK and NDK paths
-first.
+The OpenSSL helper targets 32-bit ARM only. Other ABIs need their matching libcrypto.a.
+On Windows use [fireplay.ps1](fireplay.ps1) after preparing OpenSSL. Run
+`.\fireplay.ps1 help` for all commands. Preserve your existing debug signing key for updates.
 
-The APK ships `armeabi-v7a` and `arm64-v8a` native libraries. The application
-minimum is Android 7.1 (API 25): AAudio is loaded dynamically on Android 8.0+
-and an AudioTrack output backend is used on API 25. Fire OS 6 on the AFTMM
-Fire TV Stick 4K (1st generation) has been verified to install, start the
-receiver, and advertise AirPlay over mDNS. Audio playback from an iPhone still
-needs an end-to-end listening check on that device.
+## PC Audio (experimental)
 
-For a local API 25 build, use
-`-PfireplayAbi=armeabi-v7a`; omitting the property keeps both native ABIs in
-the build. `build-openssl-android.sh` builds the OpenSSL 3.1.8 static library
-for API 25 from the official source archive when the prebuilt library is not
-available.
+The [Windows sender](pc-audio/rust-sender) captures WASAPI loopback. A separate AudioTrack
+plays PCM on the Fire TV. Choose manual buffers or run **Auto benchmark** during continuous
+music. It measures queue depth and discontinuities, not total speaker latency.
+[Commands and troubleshooting](pc-audio/README.md) · [Polski](pc-audio/PL.md)
 
 ## Credits
 

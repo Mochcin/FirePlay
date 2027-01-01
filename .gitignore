@@ -11,3 +11,15 @@ local.properties
 ndk/
 android-ndk*.zip
 *.log
+pc-audio/windows/PentaAudioSender.exe
+pc-audio/tests/out/
+pc-audio/rust-sender/target/
+.android-user-home/
+.gradle-user-home/
+jdk17/
+gradle-8.7/
+openssl-3.1.8/
+openssl-api25-stage/
+*.jks
+*.zip
+*.tar.gz
